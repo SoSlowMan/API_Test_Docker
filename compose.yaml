@@ -1,0 +1,41 @@
+version: '3.8'
+
+services:
+  database:
+    image: postgres:13
+    container_name: postgres-db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: 1
+      POSTGRES_DB: ITK
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./dump-ITK-202511282003.sql:/docker-entrypoint-initdb.d/01-init.sql
+    restart: unless-stopped
+
+  flask:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: flask-app
+    environment:
+      DB: ITK
+      USER: postgres
+      PASSWORD: 1
+      HOST: database
+      PORT: 5432
+      FLASK_ENV: development
+    ports:
+      - "5000:5000"
+    depends_on:
+      - database
+    volumes:
+      - .:/app
+    restart: on-failure
+    command: >
+      sh -c "sleep 15 && python init_db.py && flask run --host=0.0.0.0 --port=5000"
+
+volumes:
+  postgres-data:

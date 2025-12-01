@@ -179,3 +179,8 @@ cython_debug/
 #  refer to https://docs.cursor.com/context/ignore-files
 .cursorignore
 .cursorindexingignore
+.idea/modules.xml
+.idea/misc.xml
+.idea/ITK-academy.iml
+.idea/inspectionProfiles/profiles_settings.xml
+.idea/workspace.xml
