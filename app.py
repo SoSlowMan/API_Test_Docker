@@ -1,10 +1,11 @@
 import os
 import psycopg2
 from dotenv import load_dotenv
-from flask import Flask, request
+from flask import Flask, jsonify, request
 import logging
+from routes import register_routes
+from exceptions import WalletAPIError
 
-logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 load_dotenv()
@@ -15,96 +16,65 @@ app = Flask(__name__)
 def get_db_connection():
     try:
         conn = psycopg2.connect(
-            database=os.environ.get("DB", "ITK"),
-            user=os.environ.get("USER", "postgres"),
-            password=os.environ.get("PASSWORD", "1"),
-            host=os.environ.get("HOST", "database"),
-            port=os.environ.get("PORT", "5432")
+            database=os.environ.get("DB"),
+            user=os.environ.get("USER"),
+            password=os.environ.get("PASSWORD"),
+            host=os.environ.get("HOST"),
+            port=os.environ.get("PORT")
         )
+        logger.debug("Database connection established")
         return conn
     except Exception as e:
         logger.error(f"Database connection error: {e}")
         raise
 
 
-SHOW_MONEY = ("SELECT money "
-              "FROM wallets "
-              "WHERE wallets_id = %s "
-              "FOR UPDATE;")
-ADD_AMOUNT = ("UPDATE wallets "
-              "SET money = money + %s "
-              "WHERE wallets_id = %s "
-              "RETURNING money;")
-SUBTRACT_AMOUNT = ("UPDATE wallets "
-                   "SET money = money - %s "
-                   "WHERE wallets_id = %s "
-                   "RETURNING money;")
+@app.errorhandler(WalletAPIError)
+def handle_wallet_api_error(error):
+    logger.warning(f"WalletAPIError: {error.message}")
+    return jsonify({"error": error.message}), error.status_code
 
 
-@app.route("/api/v1/wallets/<wallet_id>", methods=["GET"])
-def show_money(wallet_id):
-    try:
-        if not wallet_id.isdigit():
-            return {"error": "Invalid wallet ID"}, 400
-
-        connection = get_db_connection()
-        with connection:
-            with connection.cursor() as cursor:
-                cursor.execute(SHOW_MONEY, (int(wallet_id),))
-                result = cursor.fetchone()
-
-                if result is None:
-                    return {"error": "Wallet not found"}, 404
-
-                money = result[0]
-        return {"id": wallet_id, "money": money}, 200
-
-    except Exception as e:
-        logger.error(f"Error in show_money: {e}")
-        return {"error": "Internal server error"}, 500
+@app.errorhandler(404)
+def handle_not_found(error):
+    logger.warning(f"Not found: {request.path}")
+    return jsonify({"error": "Resource not found"}), 404
 
 
-@app.route("/api/v1/wallets/<wallet_id>/operation", methods=["POST"])
-def money_operations(wallet_id):
-    try:
-        if not wallet_id.isdigit():
-            return {"error": "Invalid wallet ID"}, 400
+@app.errorhandler(500)
+def handle_internal_error(error):
+    logger.error(f"Internal server error: {error}")
+    return jsonify({"error": "Internal server error"}), 500
 
-        data = request.get_json()
-        if not data:
-            return {"error": "No JSON data provided"}, 400
 
-        operation_type = data.get("operation_type")
-        amount = data.get("amount")
+@app.errorhandler(Exception)
+def handle_generic_error(error):
+    logger.error(f"Unhandled exception: {error}")
+    return jsonify({"error": "Internal server error"}), 500
 
-        if not operation_type or not amount:
-            return {"error": "Missing operation_type or amount"}, 400
 
-        if not isinstance(amount, (int, float)) or amount <= 0:
-            return {"error": "Amount must be a positive number"}, 400
+register_routes(app, get_db_connection)
 
-        connection = get_db_connection()
-        with connection:
-            with connection.cursor() as cursor:
-                if operation_type == "DEPOSIT":
-                    cursor.execute(ADD_AMOUNT, (amount, int(wallet_id)))
-                    money = cursor.fetchone()[0]
-                elif operation_type == "WITHDRAW":
-                    money = cursor.fetchone()[0]
-                    if money < amount:
-                        return {"error": "Insufficient funds"}, 400
-                    cursor.execute(SUBTRACT_AMOUNT, (amount, int(wallet_id)))
-                    money = cursor.fetchone()[0]
-                else:
-                    return {"error": "Invalid operation type"}, 400
 
-        return {"id": wallet_id, "new sum": money}, 201
+@app.route("/", methods=["GET"])
+def index():
+    return {
+        "api": "Wallet Management API",
+        "version": "1.0",
+        "endpoints": {
+            "GET /api/v1/wallets/<id>": "Get wallet balance",
+            "POST /api/v1/wallets/<id>/operation": "Perform deposit/withdraw operation"
+        }
+    }, 200
 
-    except Exception as e:
-        logger.error(f"Error in money_operations: {e}")
-        return {"error": "Internal server error"}, 500
-    except psycopg2.errors.DeadlockDetected:
-        return {"error": "Transaction conflict, please try again"}, 409
 
 if __name__ == "__main__":
+    required_env_vars = ["DB", "USER", "PASSWORD", "HOST", "PORT"]
+    missing_vars = [var for var in required_env_vars if not os.environ.get(var)]
+
+    if missing_vars:
+        logger.error(f"Missing environment variables: {missing_vars}")
+        raise ValueError(f"Required environment variables not set: {missing_vars}")
+
+    logger.info("Starting Flask application...")
     app.run(host="0.0.0.0", port=5000, debug=True)

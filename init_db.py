@@ -1,6 +1,5 @@
 import os
 import psycopg2
-from dotenv import load_dotenv
 import logging
 import time
 import sys
@@ -12,11 +11,11 @@ logger = logging.getLogger(__name__)
 def get_db_connection():
     try:
         conn = psycopg2.connect(
-            database=os.environ.get("DB", "ITK"),
-            user=os.environ.get("USER", "postgres"),
-            password=os.environ.get("PASSWORD", "1"),
-            host=os.environ.get("HOST", "database"),
-            port=os.environ.get("PORT", "5432"),
+            database=os.environ.get("DB"),
+            user=os.environ.get("USER"),
+            password=os.environ.get("PASSWORD"),
+            host=os.environ.get("HOST"),
+            port=os.environ.get("PORT"),
             connect_timeout=5
         )
         return conn
@@ -61,7 +60,6 @@ def check_tables():
             tables = [row[0] for row in cursor.fetchall()]
             logger.info(f"Available tables: {tables}")
 
-            # Проверяем основную таблицу wallets
             if 'wallets' in tables:
                 cursor.execute("SELECT COUNT(*) FROM wallets")
                 count = cursor.fetchone()[0]
